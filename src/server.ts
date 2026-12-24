@@ -8,7 +8,7 @@ import { agentGuide, openapi } from './server/discovery'
 import type { Env } from './server/env'
 import { checkOrigin, fail, HttpError, json } from './server/http'
 import { completeMultipart, createMultipart, uploadStatus, writePart } from './server/multipart'
-import { download, revoke, sweep, uploadSmall } from './server/transfers'
+import { download, listTransfers, revoke, sweep, uploadSmall } from './server/transfers'
 
 const app = createServerEntry({
   fetch: createStartHandler(defaultRenderHandler),
@@ -25,8 +25,9 @@ export default {
         checkOrigin(request)
         if (path === '/api/v1/auth') return await auth(request, env)
         if (path === '/api/v1/transfers') {
-          if (request.method !== 'POST') return fail(405, 'method_not_allowed')
-          return await uploadSmall(request, env, url)
+          if (request.method === 'GET') return await listTransfers(request, env, url)
+          if (request.method === 'POST') return await uploadSmall(request, env, url)
+          return fail(405, 'method_not_allowed')
         }
         if (path === '/api/v1/uploads' && request.method === 'POST')
           return await createMultipart(request, env)
@@ -48,6 +49,7 @@ export default {
       }
       if (path.startsWith('/d/')) return await download(request, env, path.slice(3))
       const response = await app.fetch(request)
+      response.headers.set('Cache-Control', 'private, no-store')
       response.headers.set('Referrer-Policy', 'no-referrer')
       response.headers.set('X-Content-Type-Options', 'nosniff')
       response.headers.set('X-Frame-Options', 'DENY')

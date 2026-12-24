@@ -1,6 +1,8 @@
 import {
   DEFAULT_RETENTION_HOURS,
   HOUR,
+  MAX_TRANSFERS,
+  PART_BYTES,
   PUBLIC_DAILY_BYTES,
   PUBLIC_DAILY_TRANSFERS,
   PUBLIC_DEFAULT_RETENTION_HOURS,
@@ -10,8 +12,9 @@ import {
   STORAGE_BYTES,
   UPLOAD_TTL,
 } from '../shared/limits'
-import { allowCreate, allowManage, digest, limit, token } from './auth'
+import { allowCreate, allowManage, digest, limit, requireAdmin, token } from './auth'
 import type { Env } from './env'
+import { acceptsHtml, expiredDownloadResponse } from './expired-page'
 import { contentLength, fail, json } from './http'
 import type { Transfer } from './schema'
 
@@ -64,7 +67,7 @@ export async function reserve(env: Env, admin: boolean, name: string, size: numb
     INSERT INTO transfers (id, file_name, size_bytes, state, share_token, upload_digest, retention_hours, created_at, expires_at)
     SELECT ?, ?, ?, 'writing', ?, ?, ?, ?, ?
     WHERE (SELECT coalesce(sum(size_bytes), 0) FROM transfers) + ? <= ?
-      AND (SELECT count(*) FROM transfers) < 1024
+      AND (SELECT count(*) FROM transfers) < ?
       AND (? OR (SELECT coalesce(sum(size_bytes), 0) FROM public_admissions WHERE day = ?) + ? <= ?
              AND (SELECT count(*) FROM public_admissions WHERE day = ?) < ?)
   `).bind(
@@ -78,6 +81,7 @@ export async function reserve(env: Env, admin: boolean, name: string, size: numb
     now + UPLOAD_TTL,
     size,
     STORAGE_BYTES,
+    MAX_TRANSFERS,
     Number(admin),
     day,
     size,
@@ -163,7 +167,7 @@ export async function findTransfer(env: Env, id: string) {
   return row
 }
 
-function disposition(fileName: string) {
+export function disposition(fileName: string) {
   const ascii = fileName.replace(/[^\x20-\x7e]|["\\]/g, '_')
   const encoded = encodeURIComponent(fileName).replace(
     /['()*]/g,
@@ -172,7 +176,7 @@ function disposition(fileName: string) {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`
 }
 
-function parseRange(value: string, size: number) {
+export function parseRange(value: string, size: number) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(value)
   if (!match || !size || (!match[1] && !match[2])) return null
   const start = match[1] ? Number(match[1]) : Math.max(size - Number(match[2]), 0)
@@ -180,16 +184,105 @@ function parseRange(value: string, size: number) {
   return start <= end ? { offset: start, length: end - start + 1 } : null
 }
 
+type ListedTransfer = Transfer & {
+  /** 已确认分片数量，单文件上传为 0。 */
+  uploaded_parts: number
+}
+
+type StorageUsage = {
+  /** 当前所有未清理传输占用的总字节数。 */
+  used_bytes: number
+  /** 当前表内传输总条数。 */
+  total_count: number
+}
+
+type DailyUsage = {
+  /** 今日匿名上传已占用的字节数。 */
+  public_bytes: number
+  /** 今日匿名上传已创建的次数。 */
+  public_count: number
+}
+
+export async function listTransfers(request: Request, env: Env, url: URL) {
+  await limit(request, env, 'transfer')
+  await requireAdmin(request, env)
+  const now = Date.now()
+  const day = today()
+  const [rows, storage, daily] = await env.DB.batch([
+    env.DB.prepare(`
+      SELECT t.*,
+             (SELECT count(*) FROM parts p WHERE p.transfer_id = t.id AND p.etag IS NOT NULL) AS uploaded_parts
+      FROM transfers t
+      WHERE t.state IN ('ready', 'uploading', 'completing') AND t.expires_at > ?
+      ORDER BY t.created_at DESC
+      LIMIT 200
+    `).bind(now),
+    env.DB.prepare(
+      'SELECT coalesce(sum(size_bytes), 0) AS used_bytes, count(*) AS total_count FROM transfers'
+    ),
+    env.DB.prepare(
+      'SELECT coalesce(sum(size_bytes), 0) AS public_bytes, count(*) AS public_count FROM public_admissions WHERE day = ?'
+    ).bind(day),
+  ])
+
+  const items = (rows.results as ListedTransfer[]).map(row => ({
+    id: row.id,
+    file_name: row.file_name,
+    size_bytes: row.size_bytes,
+    state: row.state,
+    retention_hours: row.retention_hours,
+    created_at: new Date(row.created_at).toISOString(),
+    expires_at: new Date(row.expires_at).toISOString(),
+    ...(row.state === 'ready' && { download_url: `${url.origin}/d/${row.share_token}` }),
+    ...(row.state !== 'ready' &&
+      row.multipart_id && {
+        part_bytes: PART_BYTES,
+        uploaded_parts: Number(row.uploaded_parts),
+        total_parts: Math.max(1, Math.ceil(row.size_bytes / PART_BYTES)),
+      }),
+  }))
+
+  const storageRow = (storage.results[0] as StorageUsage | undefined) ?? {
+    used_bytes: 0,
+    total_count: 0,
+  }
+  const dailyRow = (daily.results[0] as DailyUsage | undefined) ?? {
+    public_bytes: 0,
+    public_count: 0,
+  }
+
+  return json({
+    transfers: items,
+    quota: {
+      used_bytes: Number(storageRow.used_bytes),
+      storage_bytes: STORAGE_BYTES,
+      active_count: Number(storageRow.total_count),
+      max_transfers: MAX_TRANSFERS,
+      public_daily_used_bytes: Number(dailyRow.public_bytes),
+      public_daily_bytes: PUBLIC_DAILY_BYTES,
+      public_daily_used_transfers: Number(dailyRow.public_count),
+      public_daily_transfers: PUBLIC_DAILY_TRANSFERS,
+    },
+  })
+}
+
+function notFoundDownload(request: Request) {
+  if (request.method === 'GET' && acceptsHtml(request)) {
+    return expiredDownloadResponse(request)
+  }
+  return fail(404, 'not_found')
+}
+
 export async function download(request: Request, env: Env, shareToken: string) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return fail(405, 'method_not_allowed')
-  if (!/^[\w-]{43}$/.test(shareToken)) return fail(404, 'not_found')
+  if (!/^[\w-]{43}$/.test(shareToken)) return notFoundDownload(request)
   await limit(request, env, 'download')
   const row = await env.DB.prepare(
     "SELECT * FROM transfers WHERE share_token = ? AND state = 'ready' AND expires_at > ?"
   )
     .bind(shareToken, Date.now())
     .first<Transfer>()
-  if (!row || !row.etag) return fail(404, 'not_found')
+  if (!row || !row.etag) return notFoundDownload(request)
   const headers = new Headers({
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'private, no-store',
@@ -211,7 +304,7 @@ export async function download(request: Request, env: Env, shareToken: string) {
     return new Response(null, { status: 416, headers })
   }
   const object = await env.FILES.get(objectKey(row.id), range ? { range } : undefined)
-  if (!object) return fail(404, 'not_found')
+  if (!object) return notFoundDownload(request)
   if (range) {
     headers.set('Content-Length', String(range.length))
     headers.set(

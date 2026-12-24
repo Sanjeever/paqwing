@@ -58,6 +58,32 @@ const receiptWithToken = object(
   { ...receiptFields, upload_token: token },
   Object.keys(receiptFields)
 )
+const listedTransfer = object(
+  {
+    id,
+    file_name: name,
+    size_bytes: size,
+    state: { enum: ['ready', 'uploading', 'completing'] },
+    retention_hours: number,
+    created_at: date,
+    expires_at: date,
+    download_url: { type: 'string', format: 'uri' },
+    part_bytes: number,
+    uploaded_parts: size,
+    total_parts: number,
+  },
+  ['id', 'file_name', 'size_bytes', 'state', 'retention_hours', 'created_at', 'expires_at']
+)
+const quota = object({
+  used_bytes: size,
+  storage_bytes: number,
+  active_count: size,
+  max_transfers: number,
+  public_daily_used_bytes: size,
+  public_daily_bytes: number,
+  public_daily_used_transfers: size,
+  public_daily_transfers: number,
+})
 const error = { $ref: '#/components/responses/Error' }
 
 export function openapi(url: URL, env: Env) {
@@ -107,6 +133,20 @@ export function openapi(url: URL, env: Env) {
     },
     paths: {
       '/api/v1/transfers': {
+        get: {
+          operationId: 'list_transfers',
+          summary: 'List active transfers and storage quota (API key required)',
+          security: [{ api_key: [] }],
+          responses: {
+            200: reply(
+              'Active transfers and quota',
+              object({ transfers: { type: 'array', items: listedTransfer }, quota })
+            ),
+            401: error,
+            429: error,
+            default: error,
+          },
+        },
         post: {
           operationId: 'upload_file',
           summary: 'Upload up to 64 MiB as raw bytes',
@@ -266,7 +306,8 @@ ${access}
 - For larger files, create a session at \`POST /api/v1/uploads\` with \`file_name\`, \`size_bytes\`, and optional \`retention_hours\`. Read \`part_bytes\` from the response (currently ${PART_BYTES / 1024 / 1024} MiB). The full-file limit is ${anonymous ? `${PUBLIC_FILE_BYTES / 1024 / 1024} MiB for anonymous callers` : `${MAX_FILE_BYTES / 1024 / 1024 / 1024} GiB`}.
 - Send numbered raw parts to \`PUT /api/v1/uploads/{id}/parts/{part_number}\`, starting at 1. Use the full part size except for the final part. On interruption, call \`GET /api/v1/uploads/{id}\` and send the missing parts. Call \`POST /api/v1/uploads/{id}/complete\` to obtain \`download_url\`. Retrying completion returns the same link.
 - The recipient can download with \`curl -fC - -o report.zip "$DOWNLOAD_URL"\`. The link itself authorizes download. It works with GET, HEAD and byte ranges.
-- Retention starts at completion. ${anonymous ? `Anonymous uploads allow ${PUBLIC_RETENTION_HOURS.join(' or ')} hours and default to ${PUBLIC_DEFAULT_RETENTION_HOURS}. ` : ''}With an API key, allowed values are ${RETENTION_HOURS.join(', ')} hours and the default is ${DEFAULT_RETENTION_HOURS}. Delete a transfer early with \`DELETE /api/v1/transfers/{id}\`.
+- Retention starts at completion. ${anonymous ? `Anonymous uploads allow ${PUBLIC_RETENTION_HOURS.join(' or ')} hours and default to ${PUBLIC_DEFAULT_RETENTION_HOURS}. ` : ''}With an API key, allowed values are ${RETENTION_HOURS.join(', ')} hours and the default is ${DEFAULT_RETENTION_HOURS}.
+- With an API key, call \`GET /api/v1/transfers\` to inspect active transfers and remaining capacity. Delete a transfer early with \`DELETE /api/v1/transfers/{id}\`.
 `,
     { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } }
   )

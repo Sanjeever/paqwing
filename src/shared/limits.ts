@@ -10,6 +10,7 @@ export const PART_BYTES = 32 * MIB
 export const MAX_FILE_BYTES = 5 * GIB
 export const PUBLIC_FILE_BYTES = 256 * MIB
 export const STORAGE_BYTES = 10 * GIB
+export const MAX_TRANSFERS = 1024
 export const PUBLIC_DAILY_BYTES = 2 * GIB
 export const PUBLIC_DAILY_TRANSFERS = 100
 export const UPLOAD_TTL = 24 * HOUR

@@ -91,6 +91,11 @@ export async function allowCreate(request: Request, env: Env) {
   return false
 }
 
+export async function requireAdmin(request: Request, env: Env) {
+  if (authMode(env) === 'key' && !principalKey(env)) fail(503, 'key_required')
+  if (!(await isAdmin(request, env))) fail(401, 'unauthorized')
+}
+
 export async function allowManage(request: Request, env: Env, uploadDigest: string | null) {
   if (await isAdmin(request, env)) return
   const supplied = bearer(request)
