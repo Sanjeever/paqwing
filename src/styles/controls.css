@@ -1,0 +1,204 @@
+button,
+a,
+summary,
+select {
+  cursor: pointer;
+}
+
+button,
+a,
+summary,
+input,
+select {
+  transition:
+    color var(--quick),
+    background-color var(--quick),
+    border-color var(--quick),
+    box-shadow var(--quick);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  a {
+    transition:
+      color var(--quick),
+      background-color var(--quick),
+      border-color var(--quick),
+      box-shadow var(--quick),
+      scale 90ms ease-out;
+  }
+}
+
+:is(button, input, select):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.logo {
+  @apply inline-flex items-center gap-2.5 text-[17px] font-[620] tracking-[-0.035em] text-fg;
+}
+
+.logo img {
+  @apply aspect-square shrink-0 rounded-[7px] object-contain;
+}
+
+.button {
+  @apply inline-flex min-h-9 items-center justify-center gap-[7px] rounded-control border border-transparent px-3.5 py-[7px] text-[14px] leading-5 font-medium;
+}
+
+.button--primary {
+  @apply bg-fg text-bg shadow-control;
+}
+
+.button--primary:where(:not(:disabled)):hover {
+  color: var(--bg);
+  background: color-mix(in srgb, var(--fg) 84%, var(--bg));
+}
+
+.button--secondary {
+  @apply border-control bg-overlay text-fg shadow-control;
+}
+
+.button--secondary:where(:not(:disabled)):hover {
+  border-color: color-mix(in srgb, var(--muted) 45%, var(--control));
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.button--icon {
+  @apply inline-flex min-h-8 min-w-8 items-center justify-center rounded-control text-muted;
+}
+
+.button--icon:where(:not(:disabled)):hover {
+  @apply bg-hover text-fg;
+}
+
+.button--danger {
+  color: var(--muted);
+}
+
+.button--secondary.button--danger {
+  color: var(--alert);
+}
+
+.button--danger:where(:not(:disabled)):is(:hover, :focus-visible) {
+  color: var(--alert);
+  background: color-mix(in srgb, var(--alert) 10%, transparent);
+}
+
+.copy-button {
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.copy-button::before,
+.copy-button > span {
+  grid-area: 1 / 1;
+}
+
+.copy-button::before {
+  content: attr(data-reserve);
+  visibility: hidden;
+  padding-inline: 18px;
+}
+
+.theme-picker:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+input:where(:not([type='file']):not([type='checkbox']):not([type='radio'])) {
+  @apply min-h-9 w-full min-w-0 rounded-control border border-control bg-bg px-[11px] py-2 text-[14px] font-normal text-fg shadow-control;
+}
+
+input:where(:not([type='file']):not([type='checkbox']):not([type='radio'])):enabled:hover {
+  border-color: color-mix(in srgb, var(--muted) 45%, var(--control));
+}
+
+input:where(:not([type='file']):not([type='checkbox']):not([type='radio'])):enabled:focus {
+  border-color: var(--accent);
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+.segmented {
+  @apply inline-flex items-center rounded-control border border-line bg-surface p-[3px];
+}
+
+.segmented__item {
+  @apply inline-flex min-h-7 items-center justify-center rounded-[4px] px-2.5 text-[13px] font-medium text-muted;
+}
+
+.segmented__item:where(:not(:disabled)):hover {
+  color: var(--fg);
+}
+
+.segmented__item[aria-checked='true'] {
+  @apply bg-overlay text-fg shadow-control;
+}
+
+.progress-bar {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 5px;
+  border: 0 solid;
+  border-radius: 999px;
+  overflow: clip;
+  background: var(--line);
+  container-type: inline-size;
+  --progress-bar-indeterminate-size: 32%;
+  --progress-bar-indeterminate-duration: 1.4s;
+
+  @media (prefers-reduced-motion: reduce) {
+    --progress-bar-indeterminate-duration: 10s;
+  }
+}
+
+.progress-bar::-webkit-progress-bar {
+  background: transparent;
+}
+
+.progress-bar::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 999px;
+  transition: inline-size 160ms ease-out;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+.progress-bar::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 999px;
+  transition: inline-size 160ms ease-out;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+.progress-bar:indeterminate {
+  --progress-bar-animation: progressSlide var(--progress-bar-indeterminate-duration) infinite linear;
+}
+
+@keyframes progressSlide {
+  from,
+  to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 100cqi;
+  }
+}
+
+@media (max-width: 640px) {
+  input:where(:not([type='file']):not([type='checkbox']):not([type='radio'])) {
+    font-size: 16px;
+  }
+}

@@ -1,0 +1,22 @@
+@reference 'tailwindcss/theme.css';
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-surface: var(--surface);
+  --color-overlay: var(--overlay);
+  --color-hover: var(--hover);
+  --color-selected: var(--selected);
+  --color-accent: var(--accent);
+  --color-alert: var(--alert);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --radius-control: var(--radius);
+  --shadow-control: var(--control-shadow);
+  --shadow-overlay: var(--shadow);
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+}

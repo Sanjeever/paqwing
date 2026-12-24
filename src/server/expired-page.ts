@@ -22,6 +22,7 @@ export function expiredDownloadResponse(request: Request) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="/paqwing.svg">
 <title>${title}</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0f1114);--fg:light-dark(#141619,#f0f2f5);--muted:light-dark(#5c6370,#9aa2af);--line:light-dark(#e6e8ec,#282c34);--surface:light-dark(#f7f8fa,#171a1f);--accent:light-dark(#1d5e96,#88c0ff)}
