@@ -24,3 +24,8 @@ then upload raw parts to `PUT /api/v1/uploads/{id}/parts/{part_number}` starting
 at 1. `GET /api/v1/uploads/{id}` lists confirmed parts for resumption.
 `POST /api/v1/uploads/{id}/complete` returns the download link.
 `DELETE /api/v1/transfers/{id}` cancels an upload or revokes a download.
+
+Point an agent at your instance's `/llms.txt` or `/openapi.json` and set
+`PAQWING_API_KEY` in its runtime environment. Download links require only the
+link. In public mode, retain the returned `upload_token` for managing an
+anonymous transfer.

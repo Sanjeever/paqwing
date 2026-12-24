@@ -4,6 +4,7 @@ import {
   defaultRenderHandler,
 } from '@tanstack/react-start/server'
 import { auth } from './server/auth'
+import { agentGuide, openapi } from './server/discovery'
 import type { Env } from './server/env'
 import { checkOrigin, fail, HttpError, json } from './server/http'
 import { completeMultipart, createMultipart, uploadStatus, writePart } from './server/multipart'
@@ -18,6 +19,8 @@ export default {
     const url = new URL(request.url)
     const path = url.pathname
     try {
+      if (request.method === 'GET' && path === '/openapi.json') return openapi(url, env)
+      if (request.method === 'GET' && path === '/llms.txt') return agentGuide(url, env)
       if (path.startsWith('/api/v1/')) {
         checkOrigin(request)
         if (path === '/api/v1/auth') return await auth(request, env)

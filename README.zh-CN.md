@@ -22,3 +22,7 @@ pnpm dev
 `PUT /api/v1/uploads/{id}/parts/{part_number}`。通过 `GET /api/v1/uploads/{id}` 查询已确认分片后续传。
 调用 `POST /api/v1/uploads/{id}/complete` 获取下载链接。
 `DELETE /api/v1/transfers/{id}` 可以取消上传或撤销链接。
+
+将实例的 `/llms.txt` 或 `/openapi.json` 提供给 Agent，并在 Agent 的运行环境设置
+`PAQWING_API_KEY`。收件人凭下载链接取文件。公开模式下，保留响应中的 `upload_token`，
+用于管理该次匿名传输。
