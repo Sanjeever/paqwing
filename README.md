@@ -18,6 +18,10 @@ before uploading. For a file up to 64 MiB, send its raw bytes to
 The response contains a `download_url` and its expiration time. The recipient
 can use the link directly, including with `curl --continue-at -`.
 
+Open the home page to use the same key in the browser. Select or drop a file,
+choose its retention, and copy the resulting link. The upload can be resumed in
+the same tab for multipart files.
+
 For larger files, `POST /api/v1/uploads` accepts `file_name`, `size_bytes`, and
 optional `retention_hours`. Use the returned `part_bytes` to split the file,
 then upload raw parts to `PUT /api/v1/uploads/{id}/parts/{part_number}` starting

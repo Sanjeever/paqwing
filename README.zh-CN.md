@@ -17,6 +17,9 @@ pnpm dev
 请求以 Bearer Token 携带密钥，正文为文件字节。响应包含 `download_url` 和到期时间。
 收件人可直接使用链接下载，也可用 `curl --continue-at -` 续传。
 
+也可以在首页用同一密钥登录，拖入或选择文件、设置有效期，再复制生成的链接。
+分片上传可以在同一个浏览器标签页中继续。
+
 较大的文件先用 `POST /api/v1/uploads` 提交 `file_name`、`size_bytes` 和可选的
 `retention_hours`。按响应中的 `part_bytes` 切分文件，从第 1 片开始把原始字节发送到
 `PUT /api/v1/uploads/{id}/parts/{part_number}`。通过 `GET /api/v1/uploads/{id}` 查询已确认分片后续传。
