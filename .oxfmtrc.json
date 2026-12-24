@@ -1,0 +1,15 @@
+{
+  "singleQuote": true,
+  "jsxSingleQuote": true,
+  "semi": false,
+  "trailingComma": "es5",
+  "arrowParens": "avoid",
+  "ignorePatterns": [
+    "src/routeTree.gen.ts",
+    "migrations/meta/**",
+    "pnpm-lock.yaml",
+    ".wrangler/**",
+    ".tanstack/**",
+    "dist/**"
+  ]
+}
