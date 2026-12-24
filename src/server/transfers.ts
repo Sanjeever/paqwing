@@ -3,6 +3,8 @@ import {
   HOUR,
   PUBLIC_DAILY_BYTES,
   PUBLIC_DAILY_TRANSFERS,
+  PUBLIC_DEFAULT_RETENTION_HOURS,
+  PUBLIC_RETENTION_HOURS,
   RETENTION_HOURS,
   SINGLE_UPLOAD_BYTES,
   STORAGE_BYTES,
@@ -31,7 +33,7 @@ export function fileName(value: unknown) {
   return value.toWellFormed()
 }
 
-export function retentionHours(value: unknown) {
+export function retentionHours(value: unknown, admin: boolean) {
   if (
     value !== null &&
     value !== undefined &&
@@ -40,8 +42,14 @@ export function retentionHours(value: unknown) {
   ) {
     return fail(400, 'invalid_retention')
   }
-  const hours = value === null || value === undefined ? DEFAULT_RETENTION_HOURS : Number(value)
-  if (!RETENTION_HOURS.some(option => option === hours)) return fail(400, 'invalid_retention')
+  const hours =
+    value === null || value === undefined
+      ? admin
+        ? DEFAULT_RETENTION_HOURS
+        : PUBLIC_DEFAULT_RETENTION_HOURS
+      : Number(value)
+  const allowed = admin ? RETENTION_HOURS : PUBLIC_RETENTION_HOURS
+  if (!allowed.some(option => option === hours)) return fail(400, 'invalid_retention')
   return hours
 }
 
@@ -124,7 +132,7 @@ export async function uploadSmall(request: Request, env: Env, url: URL) {
   await limit(request, env, 'transfer')
   const admin = await allowCreate(request, env)
   const name = fileName(url.searchParams.get('file_name'))
-  const hours = retentionHours(url.searchParams.get('retention_hours'))
+  const hours = retentionHours(url.searchParams.get('retention_hours'), admin)
   const size = contentLength(request)
   if (size > SINGLE_UPLOAD_BYTES) return fail(413, 'use_multipart')
   if (size > 0 && !request.body) return fail(400, 'invalid_request')

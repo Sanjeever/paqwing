@@ -61,7 +61,8 @@ For anonymous uploads, set `PAQWING_AUTH_MODE=public` when deploying. Downloads
 still require a share link and the R2 bucket stays private. Authenticated files
 can be up to 5 GiB and anonymous files up to 256 MiB. Active transfers share a
 10 GiB capacity budget. Anonymous uploads also share 2 GiB and 100 new
-transfers per UTC day. These are application admission limits.
+transfers per UTC day. Anonymous links default to one hour and can last up to
+24 hours. With an API key, the default is 24 hours and the maximum is 72 hours.
 
 Links expire immediately. The scheduled job removes expired or canceled R2
 objects and incomplete uploads in batches. The bucket lifecycle is a backstop.

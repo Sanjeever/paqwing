@@ -2,7 +2,9 @@ import {
   DEFAULT_RETENTION_HOURS,
   MAX_FILE_BYTES,
   PART_BYTES,
+  PUBLIC_DEFAULT_RETENTION_HOURS,
   PUBLIC_FILE_BYTES,
+  PUBLIC_RETENTION_HOURS,
   RETENTION_HOURS,
   SINGLE_UPLOAD_BYTES,
 } from '../shared/limits'
@@ -16,7 +18,6 @@ const date = { type: 'string', format: 'date-time' }
 const size = { type: 'integer', minimum: 0 }
 const number = { type: 'integer', minimum: 1 }
 const token = { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' }
-const retention = { type: 'integer', enum: RETENTION_HOURS, default: DEFAULT_RETENTION_HOURS }
 
 function object(properties: Record<string, unknown>, required = Object.keys(properties)) {
   return { type: 'object', properties, required }
@@ -61,6 +62,15 @@ const error = { $ref: '#/components/responses/Error' }
 
 export function openapi(url: URL, env: Env) {
   const anonymous = authMode(env) === 'public'
+  const retention = {
+    type: 'integer',
+    enum: RETENTION_HOURS,
+    default: anonymous ? PUBLIC_DEFAULT_RETENTION_HOURS : DEFAULT_RETENTION_HOURS,
+    ...(anonymous && {
+      description:
+        'Anonymous uploads allow 1 or 24 hours. An API key also permits 72 hours and defaults to 24.',
+    }),
+  }
   const createSecurity = anonymous ? [{}, { api_key: [] }] : [{ api_key: [] }]
   const manageSecurity = anonymous ? [{ api_key: [] }, { upload_token: [] }] : [{ api_key: [] }]
 
@@ -256,7 +266,7 @@ ${access}
 - For larger files, create a session at \`POST /api/v1/uploads\` with \`file_name\`, \`size_bytes\`, and optional \`retention_hours\`. Read \`part_bytes\` from the response (currently ${PART_BYTES / 1024 / 1024} MiB). The full-file limit is ${anonymous ? `${PUBLIC_FILE_BYTES / 1024 / 1024} MiB for anonymous callers` : `${MAX_FILE_BYTES / 1024 / 1024 / 1024} GiB`}.
 - Send numbered raw parts to \`PUT /api/v1/uploads/{id}/parts/{part_number}\`, starting at 1. Use the full part size except for the final part. On interruption, call \`GET /api/v1/uploads/{id}\` and send the missing parts. Call \`POST /api/v1/uploads/{id}/complete\` to obtain \`download_url\`. Retrying completion returns the same link.
 - The recipient can download with \`curl -fC - -o report.zip "$DOWNLOAD_URL"\`. The link itself authorizes download. It works with GET, HEAD and byte ranges.
-- Retention starts at completion. Allowed values are ${RETENTION_HOURS.join(', ')} hours. The default is ${DEFAULT_RETENTION_HOURS} hours. Delete a transfer early with \`DELETE /api/v1/transfers/{id}\`.
+- Retention starts at completion. ${anonymous ? `Anonymous uploads allow ${PUBLIC_RETENTION_HOURS.join(' or ')} hours and default to ${PUBLIC_DEFAULT_RETENTION_HOURS}. ` : ''}With an API key, allowed values are ${RETENTION_HOURS.join(', ')} hours and the default is ${DEFAULT_RETENTION_HOURS}. Delete a transfer early with \`DELETE /api/v1/transfers/{id}\`.
 `,
     { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } }
   )

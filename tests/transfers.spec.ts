@@ -83,6 +83,13 @@ test('public mode needs only a transfer token, and expiry removes stored data', 
     })
     expect(ready.status()).toBe(201)
     const published = await ready.json()
+    expect(Date.parse(published.expires_at) - Date.now()).toBeLessThanOrEqual(3_600_000)
+    expect(Date.parse(published.expires_at) - Date.now()).toBeGreaterThan(3_500_000)
+    const tooLong = await request.post(uploads, {
+      data: { file_name: 'long-retention.bin', size_bytes: 1, retention_hours: 72 },
+    })
+    expect(tooLong.status()).toBe(400)
+    expect(await tooLong.json()).toEqual({ error: 'invalid_retention' })
     expect(await (await request.get(published.download_url)).text()).toBe('PaqWing')
     const start = await request.post(uploads, {
       data: { file_name: 'unfinished.bin', size_bytes: 3 },

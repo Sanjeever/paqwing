@@ -6,7 +6,9 @@ import {
   GIB,
   MAX_FILE_BYTES,
   MIB,
+  PUBLIC_DEFAULT_RETENTION_HOURS,
   PUBLIC_FILE_BYTES,
+  PUBLIC_RETENTION_HOURS,
   RETENTION_HOURS,
 } from '../shared/limits'
 import { access, api, ApiError, credential } from './api'
@@ -47,10 +49,9 @@ export function TransferPage() {
   const input = useRef<HTMLInputElement>(null)
   const running = useRef<AbortController>(null)
   const text = copy[language]
-  const maxSize =
-    accessState?.auth_mode === 'public' && !accessState.signed_in
-      ? PUBLIC_FILE_BYTES
-      : MAX_FILE_BYTES
+  const guest = accessState?.auth_mode === 'public' && !accessState.signed_in
+  const maxSize = guest ? PUBLIC_FILE_BYTES : MAX_FILE_BYTES
+  const retentionOptions = guest ? PUBLIC_RETENTION_HOURS : RETENTION_HOURS
   const locked = accessState?.auth_mode === 'key' && !accessState.signed_in
 
   function report(problem: unknown) {
@@ -69,7 +70,11 @@ export function TransferPage() {
     if (initialTheme === 'dark' || initialTheme === 'light') setTheme(initialTheme)
     const controller = new AbortController()
     api('/auth', access, { signal: controller.signal })
-      .then(setAccess)
+      .then(state => {
+        if (state.auth_mode === 'public' && !state.signed_in)
+          setRetention(PUBLIC_DEFAULT_RETENTION_HOURS)
+        setAccess(state)
+      })
       .catch(problem => {
         if (!controller.signal.aborted)
           setError(problem instanceof ApiError ? problem.code : 'network_error')
@@ -331,7 +336,7 @@ export function TransferPage() {
                   disabled={uploading || !!pending || busy}
                   onChange={event => setRetention(Number(event.target.value))}
                 >
-                  {RETENTION_HOURS.map((hours, index) => (
+                  {retentionOptions.map((hours, index) => (
                     <option key={hours} value={hours}>
                       {text.hours[index]}
                     </option>

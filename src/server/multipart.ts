@@ -33,7 +33,7 @@ export async function createMultipart(request: Request, env: Env) {
   const size = byteCount(body.size_bytes)
   if (!size) return fail(400, 'invalid_size')
   if (size > (admin ? MAX_FILE_BYTES : PUBLIC_FILE_BYTES)) return fail(413, 'file_too_large')
-  const hours = retentionHours('retention_hours' in body ? body.retention_hours : null)
+  const hours = retentionHours('retention_hours' in body ? body.retention_hours : null, admin)
   const transfer = await reserve(env, admin, fileName(body.file_name), size, hours)
 
   try {

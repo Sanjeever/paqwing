@@ -50,6 +50,7 @@ pnpm exec wrangler r2 bucket lifecycle add paqwing-files paqwing-expiration file
 
 若要接受匿名上传，部署时将 `PAQWING_AUTH_MODE` 设为 `public`。下载仍需分享链接，R2 桶保持私有。
 认证上传单文件上限为 5 GiB，匿名上传为 256 MiB。所有活跃传输共享 10 GiB 容量，匿名上传
-每天另有 2 GiB 和 100 次新传输的额度，按 UTC 日期计算。这些是应用层的上传额度。
+每天另有 2 GiB 和 100 次新传输的额度，按 UTC 日期计算。匿名链接默认保留 1 小时，最长 24 小时。
+密钥上传默认保留 24 小时，最长 72 小时。
 
 链接到期即失效。定时任务分批清理过期或已取消的 R2 对象和未完成的分片上传，由 R2 生命周期规则兜底。
