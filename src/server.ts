@@ -3,7 +3,49 @@ import {
   createStartHandler,
   defaultRenderHandler,
 } from '@tanstack/react-start/server'
+import { auth } from './server/auth'
+import type { Env } from './server/env'
+import { checkOrigin, fail, HttpError, json } from './server/http'
+import { download, revoke, sweep, uploadSmall } from './server/transfers'
 
-export default createServerEntry({
+const app = createServerEntry({
   fetch: createStartHandler(defaultRenderHandler),
 })
+
+export default {
+  async fetch(request: Request, env: Env) {
+    const url = new URL(request.url)
+    const path = url.pathname
+    try {
+      if (path.startsWith('/api/v1/')) {
+        checkOrigin(request)
+        if (path === '/api/v1/auth') return await auth(request, env)
+        if (path === '/api/v1/transfers') {
+          if (request.method !== 'POST') return fail(405, 'method_not_allowed')
+          return await uploadSmall(request, env, url)
+        }
+        const target = /^\/api\/v1\/transfers\/([a-f0-9-]{36})$/.exec(path)
+        if (target && request.method === 'DELETE') return await revoke(request, env, target[1])
+        return fail(404, 'not_found')
+      }
+      if (path.startsWith('/d/')) return await download(request, env, path.slice(3))
+      const response = await app.fetch(request)
+      response.headers.set('Referrer-Policy', 'no-referrer')
+      response.headers.set('X-Content-Type-Options', 'nosniff')
+      response.headers.set('X-Frame-Options', 'DENY')
+      return response
+    } catch (error) {
+      if (error instanceof HttpError) return json({ error: error.code }, error.status)
+      console.error(
+        JSON.stringify({
+          event: 'request_failed',
+          error: error instanceof Error ? error.name : 'unknown',
+        })
+      )
+      return json({ error: 'server_error' }, 500)
+    }
+  },
+  scheduled(_event: ScheduledController, env: Env, context: ExecutionContext) {
+    context.waitUntil(sweep(env))
+  },
+} satisfies ExportedHandler<Env>

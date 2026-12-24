@@ -1,0 +1,13 @@
+export const MIB = 1024 * 1024
+export const GIB = 1024 * MIB
+export const HOUR = 60 * 60 * 1000
+export const RETENTION_HOURS = [1, 24, 72] as const
+export const DEFAULT_RETENTION_HOURS = 24
+export const SINGLE_UPLOAD_BYTES = 64 * MIB
+export const PART_BYTES = 32 * MIB
+export const MAX_FILE_BYTES = 5 * GIB
+export const PUBLIC_FILE_BYTES = 256 * MIB
+export const STORAGE_BYTES = 10 * GIB
+export const PUBLIC_DAILY_BYTES = 2 * GIB
+export const PUBLIC_DAILY_TRANSFERS = 100
+export const UPLOAD_TTL = 24 * HOUR

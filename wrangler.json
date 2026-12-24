@@ -3,5 +3,18 @@
   "name": "paqwing",
   "main": "src/server.ts",
   "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"]
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": { "PAQWING_AUTH_MODE": "key" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "paqwing-db",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "paqwing-files" }],
+  "ratelimits": [
+    { "name": "REQUEST_LIMIT", "namespace_id": "2412271", "simple": { "limit": 120, "period": 60 } }
+  ],
+  "triggers": { "crons": ["*/5 * * * *"] }
 }
