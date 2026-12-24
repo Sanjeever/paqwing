@@ -7,4 +7,3 @@ dist/
 .tmp/
 playwright-report/
 test-results/
-wrangler.production.json

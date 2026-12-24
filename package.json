@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
+    "setup:local": "node scripts/setup-local.mjs && pnpm db:migrate",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
@@ -12,7 +13,9 @@
     "format:check": "oxfmt --check",
     "verify": "pnpm build && pnpm typecheck && pnpm lint && pnpm format:check",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "wrangler d1 migrations apply DB --local --persist-to .wrangler/paqwing"
+    "db:migrate": "wrangler d1 migrations apply DB --config wrangler.json --local --persist-to .wrangler/paqwing",
+    "deploy:init": "node scripts/deploy.mjs --initial",
+    "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

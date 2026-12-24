@@ -6,14 +6,14 @@ Self-hosted, expiring file transfers on Cloudflare Workers.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm db:migrate
+pnpm setup:local
 pnpm dev
 ```
 
 Run `pnpm verify` to build and check the project.
 
-Put a random URL-safe `PAQWING_API_KEY` of at least 32 characters in `.dev.vars`
-before uploading. For a file up to 64 MiB, send its raw bytes to
+Local setup creates a random `PAQWING_API_KEY` in `.dev.vars` if the file is
+absent and applies local D1 migrations. For a file up to 64 MiB, send its raw bytes to
 `POST /api/v1/transfers?file_name=archive.zip` with that key as a Bearer token.
 The response contains a `download_url` and its expiration time. The recipient
 can use the link directly, including with `curl --continue-at -`.
@@ -33,3 +33,33 @@ Point an agent at your instance's `/llms.txt` or `/openapi.json` and set
 `PAQWING_API_KEY` in its runtime environment. Download links require only the
 link. In public mode, retain the returned `upload_token` for managing an
 anonymous transfer.
+
+## Deploy to Cloudflare
+
+Authenticate Wrangler, then provision the database and the private Standard R2
+bucket. Adjust the location hint for your clients if needed.
+
+```sh
+pnpm exec wrangler login
+pnpm exec wrangler d1 create paqwing-db
+pnpm exec wrangler r2 bucket create paqwing-files --location apac
+pnpm exec wrangler r2 bucket lifecycle add paqwing-files paqwing-expiration files/ \
+  --expire-days 7 --abort-multipart-days 2
+```
+
+Set `PAQWING_D1_ID` to the UUID printed by `d1 create` and run
+`pnpm deploy:init`. On PowerShell use `$env:PAQWING_D1_ID = '<uuid>'`. This applies
+remote migrations and publishes the `paqwing` Worker with its five-minute cleanup
+schedule. In key mode, the initial deployment generates the key in
+`.wrangler/production-secrets.json` and uploads it as a Worker Secret. Keep the
+generated key in your secret store. Use `pnpm deploy` for updates. It preserves
+the existing Worker Secret.
+
+For anonymous uploads, set `PAQWING_AUTH_MODE=public` when deploying. Downloads
+still require a share link and the R2 bucket stays private. Authenticated files
+can be up to 5 GiB and anonymous files up to 256 MiB. Active transfers share a
+10 GiB capacity budget. Anonymous uploads also share 2 GiB and 100 new
+transfers per UTC day. These are application admission limits.
+
+Links expire immediately. The scheduled job removes expired or canceled R2
+objects and incomplete uploads in batches. The bucket lifecycle is a backstop.

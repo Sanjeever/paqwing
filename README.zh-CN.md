@@ -6,13 +6,13 @@
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm db:migrate
+pnpm setup:local
 pnpm dev
 ```
 
 运行 `pnpm verify` 构建并检查项目。
 
-上传前，在 `.dev.vars` 设置随机生成的 `PAQWING_API_KEY`，使用至少 32 个 URL 安全字符。
+本地初始化会在 `.dev.vars` 不存在时生成随机 `PAQWING_API_KEY`，并应用本地 D1 迁移。
 64 MiB 以内的文件可以直接发送到 `POST /api/v1/transfers?file_name=archive.zip`，
 请求以 Bearer Token 携带密钥，正文为文件字节。响应包含 `download_url` 和到期时间。
 收件人可直接使用链接下载，也可用 `curl --continue-at -` 续传。
@@ -29,3 +29,26 @@ pnpm dev
 将实例的 `/llms.txt` 或 `/openapi.json` 提供给 Agent，并在 Agent 的运行环境设置
 `PAQWING_API_KEY`。收件人凭下载链接取文件。公开模式下，保留响应中的 `upload_token`，
 用于管理该次匿名传输。
+
+## 部署到 Cloudflare
+
+登录 Wrangler，创建数据库和使用 Standard 存储类型的私有 R2 桶。可以按客户端位置调整位置提示。
+
+```sh
+pnpm exec wrangler login
+pnpm exec wrangler d1 create paqwing-db
+pnpm exec wrangler r2 bucket create paqwing-files --location apac
+pnpm exec wrangler r2 bucket lifecycle add paqwing-files paqwing-expiration files/ \
+  --expire-days 7 --abort-multipart-days 2
+```
+
+将 `d1 create` 输出的 UUID 设置为 `PAQWING_D1_ID`，再执行 `pnpm deploy:init`。PowerShell
+可用 `$env:PAQWING_D1_ID = '<uuid>'`。该命令应用远程迁移并部署 `paqwing` Worker，清理任务每五分钟执行一次。
+密钥模式下，首次部署会将生成的密钥写入 `.wrangler/production-secrets.json`，并上传为 Worker Secret。
+将密钥保存到自己的密钥库。升级使用 `pnpm deploy`，沿用现有的 Worker Secret。
+
+若要接受匿名上传，部署时将 `PAQWING_AUTH_MODE` 设为 `public`。下载仍需分享链接，R2 桶保持私有。
+认证上传单文件上限为 5 GiB，匿名上传为 256 MiB。所有活跃传输共享 10 GiB 容量，匿名上传
+每天另有 2 GiB 和 100 次新传输的额度，按 UTC 日期计算。这些是应用层的上传额度。
+
+链接到期即失效。定时任务分批清理过期或已取消的 R2 对象和未完成的分片上传，由 R2 生命周期规则兜底。
