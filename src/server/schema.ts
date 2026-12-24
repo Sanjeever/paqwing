@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 export const transfers = sqliteTable(
   'transfers',
@@ -10,7 +10,7 @@ export const transfers = sqliteTable(
     /** 保留容量，等于最终文件的字节数。 */
     size_bytes: integer().notNull(),
     /** 上传、可下载或删除阶段。 */
-    state: text({ enum: ['writing', 'ready', 'deleting'] }).notNull(),
+    state: text({ enum: ['writing', 'uploading', 'completing', 'ready', 'deleting'] }).notNull(),
     /** 下载链接中随机生成的凭据。 */
     share_token: text().notNull().unique(),
     /** 匿名操作凭据的摘要，密钥模式可为空。 */
@@ -21,6 +21,10 @@ export const transfers = sqliteTable(
     expires_at: integer().notNull(),
     /** 已提交 R2 文件的实体标记。 */
     etag: text(),
+    /** R2 分片上传会话标识，单请求上传为空。 */
+    multipart_id: text(),
+    /** 当前完成尝试的截止时间，单位毫秒。 */
+    completion_lease: integer(),
   },
   table => [index('transfers_expiration').on(table.expires_at)]
 )
@@ -39,3 +43,20 @@ export const publicAdmissions = sqliteTable(
 )
 
 export type Transfer = typeof transfers.$inferSelect
+
+export const parts = sqliteTable(
+  'parts',
+  {
+    /** 该分片所属传输。 */
+    transfer_id: text().notNull(),
+    /** 从 1 开始的分片序号。 */
+    part_number: integer().notNull(),
+    /** 该分片的 R2 实体标记，写入中为空。 */
+    etag: text(),
+    /** 当前写入尝试的截止时间，单位毫秒。 */
+    lease_until: integer().notNull(),
+  },
+  table => [uniqueIndex('parts_transfer_number').on(table.transfer_id, table.part_number)]
+)
+
+export type Part = typeof parts.$inferSelect

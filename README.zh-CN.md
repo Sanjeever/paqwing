@@ -16,3 +16,9 @@ pnpm dev
 64 MiB 以内的文件可以直接发送到 `POST /api/v1/transfers?file_name=archive.zip`，
 请求以 Bearer Token 携带密钥，正文为文件字节。响应包含 `download_url` 和到期时间。
 收件人可直接使用链接下载，也可用 `curl --continue-at -` 续传。
+
+较大的文件先用 `POST /api/v1/uploads` 提交 `file_name`、`size_bytes` 和可选的
+`retention_hours`。按响应中的 `part_bytes` 切分文件，从第 1 片开始把原始字节发送到
+`PUT /api/v1/uploads/{id}/parts/{part_number}`。通过 `GET /api/v1/uploads/{id}` 查询已确认分片后续传。
+调用 `POST /api/v1/uploads/{id}/complete` 获取下载链接。
+`DELETE /api/v1/transfers/{id}` 可以取消上传或撤销链接。

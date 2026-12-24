@@ -6,6 +6,7 @@ import {
 import { auth } from './server/auth'
 import type { Env } from './server/env'
 import { checkOrigin, fail, HttpError, json } from './server/http'
+import { completeMultipart, createMultipart, uploadStatus, writePart } from './server/multipart'
 import { download, revoke, sweep, uploadSmall } from './server/transfers'
 
 const app = createServerEntry({
@@ -23,6 +24,20 @@ export default {
         if (path === '/api/v1/transfers') {
           if (request.method !== 'POST') return fail(405, 'method_not_allowed')
           return await uploadSmall(request, env, url)
+        }
+        if (path === '/api/v1/uploads' && request.method === 'POST')
+          return await createMultipart(request, env)
+        const upload = /^\/api\/v1\/uploads\/([a-f0-9-]{36})(?:\/(complete|parts\/(\d+)))?$/.exec(
+          path
+        )
+        if (upload) {
+          const [, id, action, part] = upload
+          if (!action && request.method === 'GET') return await uploadStatus(request, env, id)
+          if (action === 'complete' && request.method === 'POST')
+            return await completeMultipart(request, env, id)
+          if (part && request.method === 'PUT')
+            return await writePart(request, env, id, Number(part))
+          return fail(405, 'method_not_allowed')
         }
         const target = /^\/api\/v1\/transfers\/([a-f0-9-]{36})$/.exec(path)
         if (target && request.method === 'DELETE') return await revoke(request, env, target[1])

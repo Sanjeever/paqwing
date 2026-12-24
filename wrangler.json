@@ -14,7 +14,7 @@
   ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "paqwing-files" }],
   "ratelimits": [
-    { "name": "REQUEST_LIMIT", "namespace_id": "2412271", "simple": { "limit": 120, "period": 60 } }
+    { "name": "REQUEST_LIMIT", "namespace_id": "2412271", "simple": { "limit": 360, "period": 60 } }
   ],
   "triggers": { "crons": ["*/5 * * * *"] }
 }

@@ -32,6 +32,14 @@ export function fileName(value: unknown) {
 }
 
 export function retentionHours(value: unknown) {
+  if (
+    value !== null &&
+    value !== undefined &&
+    typeof value !== 'number' &&
+    typeof value !== 'string'
+  ) {
+    return fail(400, 'invalid_retention')
+  }
   const hours = value === null || value === undefined ? DEFAULT_RETENTION_HOURS : Number(value)
   if (!RETENTION_HOURS.some(option => option === hours)) return fail(400, 'invalid_retention')
   return hours
@@ -94,12 +102,19 @@ export function receipt(
   }
 }
 
-export async function publish(env: Env, id: string, hours: number, etag: string) {
+export async function publish(
+  env: Env,
+  id: string,
+  hours: number,
+  etag: string,
+  lease: number | null = null
+) {
   const expiresAt = Date.now() + hours * HOUR
   const updated = await env.DB.prepare(`
-    UPDATE transfers SET state = 'ready', expires_at = ?, etag = ? WHERE id = ? AND state = 'writing'
+    UPDATE transfers SET state = 'ready', expires_at = ?, etag = ?, completion_lease = NULL
+    WHERE id = ? AND state = ? AND completion_lease IS ?
   `)
-    .bind(expiresAt, etag, id)
+    .bind(expiresAt, etag, id, lease === null ? 'writing' : 'completing', lease)
     .run()
   if (!updated.meta.changes) return fail(409, 'upload_closed')
   return expiresAt
@@ -199,10 +214,19 @@ export async function download(request: Request, env: Env, shareToken: string) {
 }
 
 export async function erase(env: Env, row: Transfer) {
+  if (row.multipart_id && !row.etag) {
+    try {
+      await env.FILES.resumeMultipartUpload(objectKey(row.id), row.multipart_id).abort()
+    } catch (error) {
+      // 已完成或已中止的 R2 会话可以直接继续收尾。
+      if (!(error instanceof Error) || !error.message.endsWith('(10024)')) throw error
+    }
+  }
   await env.FILES.delete(objectKey(row.id))
-  await env.DB.prepare("DELETE FROM transfers WHERE id = ? AND state = 'deleting'")
-    .bind(row.id)
-    .run()
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM parts WHERE transfer_id = ?').bind(row.id),
+    env.DB.prepare("DELETE FROM transfers WHERE id = ? AND state = 'deleting'").bind(row.id),
+  ])
 }
 
 export async function revoke(request: Request, env: Env, id: string) {
