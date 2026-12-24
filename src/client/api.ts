@@ -1,11 +1,13 @@
 import { z } from 'zod'
 
 const error = z.object({ error: z.string() })
+
 export const access = z.object({
   auth_mode: z.enum(['key', 'public']),
   signed_in: z.boolean(),
   needs_key: z.boolean(),
 })
+
 export const receipt = z.object({
   id: z.string(),
   download_url: z.url(),
@@ -13,12 +15,14 @@ export const receipt = z.object({
   expires_at: z.iso.datetime(),
   upload_token: z.string().optional(),
 })
+
 export const session = z.object({
   id: z.string(),
   part_bytes: z.number().int().positive(),
   upload_expires_at: z.iso.datetime(),
   upload_token: z.string().optional(),
 })
+
 export const status = z.discriminatedUnion('state', [
   receipt.extend({ state: z.literal('ready') }),
   z.object({
@@ -27,9 +31,42 @@ export const status = z.discriminatedUnion('state', [
   }),
 ])
 
+export const listedTransfer = z.object({
+  id: z.string(),
+  file_name: z.string(),
+  size_bytes: z.number().int().nonnegative(),
+  state: z.enum(['ready', 'uploading', 'completing']),
+  retention_hours: z.number().int().positive(),
+  created_at: z.iso.datetime(),
+  expires_at: z.iso.datetime(),
+  download_url: z.url().optional(),
+  part_bytes: z.number().int().positive().optional(),
+  uploaded_parts: z.number().int().nonnegative().optional(),
+  total_parts: z.number().int().positive().optional(),
+})
+
+export const quotaSummary = z.object({
+  used_bytes: z.number().int().nonnegative(),
+  storage_bytes: z.number().int().positive(),
+  active_count: z.number().int().nonnegative(),
+  max_transfers: z.number().int().positive(),
+  public_daily_used_bytes: z.number().int().nonnegative(),
+  public_daily_bytes: z.number().int().positive(),
+  public_daily_used_transfers: z.number().int().nonnegative(),
+  public_daily_transfers: z.number().int().positive(),
+})
+
+export const transferList = z.object({
+  transfers: z.array(listedTransfer),
+  quota: quotaSummary,
+})
+
 export type Access = z.infer<typeof access>
 export type Receipt = z.infer<typeof receipt>
 export type UploadSession = z.infer<typeof session>
+export type ListedTransfer = z.infer<typeof listedTransfer>
+export type QuotaSummary = z.infer<typeof quotaSummary>
+export type TransferList = z.infer<typeof transferList>
 
 export class ApiError extends Error {
   constructor(public code: string) {

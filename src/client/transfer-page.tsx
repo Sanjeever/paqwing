@@ -1,469 +1,667 @@
-import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Languages, LogOut, Upload } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import {
   DEFAULT_RETENTION_HOURS,
-  GIB,
   MAX_FILE_BYTES,
-  MIB,
+  PART_BYTES,
   PUBLIC_DEFAULT_RETENTION_HOURS,
   PUBLIC_FILE_BYTES,
   PUBLIC_RETENTION_HOURS,
   RETENTION_HOURS,
 } from '../shared/limits'
-import { access, api, ApiError, credential } from './api'
-import type { Access, Receipt, UploadSession } from './api'
-import { copy, errorText } from './copy'
-import type { Language } from './copy'
+import { LOCALE_COOKIE } from '../shared/locale'
+import type { Locale } from '../shared/locale'
+import { access, api, ApiError, credential, transferList } from './api'
+import type { Access, ListedTransfer, QuotaSummary, Receipt, UploadSession } from './api'
+import { formatBytes } from './format'
+import { errorKey, i18n, normalizeLocale } from './i18n'
+import { ReceiptPanel } from './receipt-panel'
+import {
+  clearPendingUpload,
+  loadPendingUpload,
+  loadSessionReceipts,
+  savePendingUpload,
+  saveSessionReceipts,
+} from './session-store'
+import type { SessionReceipt } from './session-store'
+import { TransferListPanel } from './transfer-list'
+import { applyTheme, Logo, Startup, ThemePicker } from './ui'
+import type { ThemeMode } from './ui'
+import { UnlockView } from './unlock-view'
 import { sendFile } from './upload'
+import type { UploadProgress } from './upload'
+import { UploadStage } from './upload-stage'
+import { WorkerSetup } from './worker-setup'
 
-type Theme = 'system' | 'light' | 'dark'
+const build = import.meta.env.PAQWING_BUILD
 
-function formatSize(size: number, locale: Language) {
-  const [value, unit] =
-    size >= GIB
-      ? [size / GIB, 'GiB']
-      : size >= MIB
-        ? [size / MIB, 'MiB']
-        : size >= 1024
-          ? [size / 1024, 'KiB']
-          : [size, 'B']
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${unit}`
+function persistLocaleCookie(locale: Locale) {
+  document.cookie = `${LOCALE_COOKIE}=${locale}; Path=/; Max-Age=31536000; SameSite=Lax`
 }
 
 export function TransferPage() {
-  const [language, setLanguage] = useState<Language>('en')
-  const [theme, setTheme] = useState<Theme>('system')
+  const [locale, setLocale] = useState<Locale>('en')
+  const [theme, setTheme] = useState<ThemeMode>('system')
   const [accessState, setAccess] = useState<Access | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [retention, setRetention] = useState<number>(DEFAULT_RETENTION_HOURS)
   const [pending, setPending] = useState<UploadSession | null>(null)
-  const [result, setResult] = useState<Receipt | null>(null)
-  const [dragging, setDragging] = useState(false)
+  const [result, setResult] = useState<{ receipt: Receipt; fileName: string } | null>(null)
+  const [progress, setProgress] = useState<UploadProgress | null>(null)
   const [uploading, setUploading] = useState(false)
   const [paused, setPaused] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState(0)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState<'copied' | 'revoked' | ''>('')
-  const input = useRef<HTMLInputElement>(null)
+  const [busyRowId, setBusyRowId] = useState<string | null>(null)
+  const [draggingStage, setDraggingStage] = useState(false)
+  const [draggingWindow, setDraggingWindow] = useState(false)
+  const [transfers, setTransfers] = useState<ListedTransfer[]>([])
+  const [quota, setQuota] = useState<QuotaSummary | null>(null)
+  const [listLoading, setListLoading] = useState(false)
+  const [sessionReceipts, setSessionReceipts] = useState<SessionReceipt[]>([])
+  const [error, setError] = useState<{ code: string; message?: string } | null>(null)
+  const [statusMessage, setStatusMessage] = useState('')
+  const [now, setNow] = useState(() => Date.now())
+
+  const fileInput = useRef<HTMLInputElement>(null)
+  const resumeTarget = useRef<ListedTransfer | null>(null)
   const running = useRef<AbortController>(null)
-  const text = copy[language]
+  const dragDepth = useRef(0)
+
+  const { t } = useTranslation(undefined, { i18n, lng: locale })
   const guest = accessState?.auth_mode === 'public' && !accessState.signed_in
+  const locked = accessState?.auth_mode === 'key' && !accessState.signed_in
   const maxSize = guest ? PUBLIC_FILE_BYTES : MAX_FILE_BYTES
   const retentionOptions = guest ? PUBLIC_RETENTION_HOURS : RETENTION_HOURS
-  const locked = accessState?.auth_mode === 'key' && !accessState.signed_in
 
-  function report(problem: unknown) {
+  const reportError = useCallback((problem: unknown) => {
     const code = problem instanceof ApiError ? problem.code : 'network_error'
-    setError(code)
-    if (code === 'unauthorized')
+    setError({ code })
+    if (code === 'unauthorized') {
       setAccess(previous =>
         previous?.auth_mode === 'key' ? { ...previous, signed_in: false } : previous
       )
-  }
-
-  useEffect(() => {
-    const root = document.documentElement
-    setLanguage(root.lang === 'zh-CN' ? 'zh-CN' : 'en')
-    const initialTheme = root.dataset.theme
-    if (initialTheme === 'dark' || initialTheme === 'light') setTheme(initialTheme)
-    const controller = new AbortController()
-    api('/auth', access, { signal: controller.signal })
-      .then(state => {
-        if (state.auth_mode === 'public' && !state.signed_in)
-          setRetention(PUBLIC_DEFAULT_RETENTION_HOURS)
-        setAccess(state)
-      })
-      .catch(problem => {
-        if (!controller.signal.aborted)
-          setError(problem instanceof ApiError ? problem.code : 'network_error')
-      })
-    return () => {
-      controller.abort()
-      running.current?.abort()
+      setTransfers([])
+      setQuota(null)
     }
   }, [])
 
-  function preference(key: 'language' | 'theme', value: string) {
-    if (key === 'language') {
-      const selected = value === 'zh-CN' ? 'zh-CN' : 'en'
-      setLanguage(selected)
-      document.documentElement.lang = selected
-    } else {
-      const selected = value === 'light' || value === 'dark' ? value : 'system'
-      setTheme(selected)
-      document.documentElement.dataset.theme = selected
-    }
+  const fetchTransfers = useCallback(async () => {
+    setListLoading(true)
     try {
-      localStorage.setItem('paqwing.' + key, value)
+      const data = await api('/transfers', transferList)
+      setTransfers(data.transfers)
+      setQuota(data.quota)
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.code === 'unauthorized') reportError(problem)
+    } finally {
+      setListLoading(false)
+    }
+  }, [reportError])
+
+  useEffect(() => {
+    const initialLocale = normalizeLocale(document.documentElement.lang)
+    setLocale(initialLocale)
+    persistLocaleCookie(initialLocale)
+
+    const initialTheme = document.documentElement.dataset.theme
+    if (initialTheme === 'light' || initialTheme === 'dark') setTheme(initialTheme)
+    setSessionReceipts(loadSessionReceipts())
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === 'paqwing.theme') {
+        const next: ThemeMode =
+          event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : 'system'
+        setTheme(next)
+        applyTheme(next)
+      } else if (event.key === 'paqwing.language' && event.newValue) {
+        const next = normalizeLocale(event.newValue)
+        setLocale(next)
+        document.documentElement.lang = next
+        persistLocaleCookie(next)
+      }
+    }
+    window.addEventListener('storage', onStorage)
+
+    const controller = new AbortController()
+    api('/auth', access, { signal: controller.signal })
+      .then(state => {
+        if (state.auth_mode === 'public' && !state.signed_in) {
+          setRetention(PUBLIC_DEFAULT_RETENTION_HOURS)
+        }
+        setAccess(state)
+        if (state.signed_in) void fetchTransfers()
+      })
+      .catch(problem => {
+        if (!controller.signal.aborted) reportError(problem)
+      })
+
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      controller.abort()
+      running.current?.abort()
+    }
+  }, [fetchTransfers, reportError])
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(interval)
+  }, [])
+
+  const selectFile = useCallback(
+    (chosen: File | undefined) => {
+      if (!chosen || pending || running.current) return
+      setError(null)
+      setStatusMessage('')
+      if (chosen.size > maxSize) {
+        setError({ code: 'file_too_large' })
+        return
+      }
+      const saved = loadPendingUpload()
+      if (saved && saved.file_name === chosen.name && saved.size_bytes === chosen.size) {
+        setPending({
+          id: saved.id,
+          part_bytes: saved.part_bytes,
+          upload_expires_at: saved.upload_expires_at,
+          upload_token: saved.upload_token,
+        })
+      }
+      setFile(chosen)
+      setResult(null)
+      setProgress(null)
+      setPaused(false)
+    },
+    [maxSize, pending]
+  )
+
+  useEffect(() => {
+    if (!accessState || locked || accessState.needs_key) return
+
+    const hasFiles = (event: DragEvent) =>
+      Array.from(event.dataTransfer?.types ?? []).includes('Files')
+
+    const onDragEnter = (event: DragEvent) => {
+      if (!hasFiles(event) || pending || running.current) return
+      event.preventDefault()
+      dragDepth.current += 1
+      setDraggingWindow(true)
+    }
+
+    const onDragOver = (event: DragEvent) => {
+      if (!hasFiles(event)) return
+      event.preventDefault()
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = pending || running.current ? 'none' : 'copy'
+      }
+    }
+
+    const onDragLeave = (event: DragEvent) => {
+      if (!hasFiles(event)) return
+      dragDepth.current = Math.max(0, dragDepth.current - 1)
+      if (dragDepth.current === 0) setDraggingWindow(false)
+    }
+
+    const onDrop = (event: DragEvent) => {
+      if (!hasFiles(event)) return
+      event.preventDefault()
+      dragDepth.current = 0
+      setDraggingWindow(false)
+      setDraggingStage(false)
+      selectFile(event.dataTransfer?.files[0])
+    }
+
+    const onPaste = (event: ClipboardEvent) => {
+      if (pending || running.current) return
+      const target = event.target
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return
+      }
+      const pasted = event.clipboardData?.files[0]
+      if (!pasted) return
+      event.preventDefault()
+      selectFile(pasted)
+    }
+
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('drop', onDrop)
+    window.addEventListener('paste', onPaste)
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('drop', onDrop)
+      window.removeEventListener('paste', onPaste)
+    }
+  }, [accessState, locked, pending, selectFile])
+
+  function toggleLocale() {
+    const next: Locale = locale === 'en' ? 'zh-CN' : 'en'
+    setLocale(next)
+    document.documentElement.lang = next
+    persistLocaleCookie(next)
+    try {
+      localStorage.setItem('paqwing.language', next)
     } catch {
       /* 浏览器禁用持久存储时仍可切换。 */
     }
   }
 
-  function choose(chosen: File | undefined) {
-    if (!chosen || pending || running.current) return
-    setError('')
-    setNotice('')
-    if (chosen.size > maxSize) {
-      setError('file_too_large')
-      return
+  function changeTheme(next: ThemeMode) {
+    setTheme(next)
+    applyTheme(next)
+    try {
+      if (next === 'system') localStorage.removeItem('paqwing.theme')
+      else localStorage.setItem('paqwing.theme', next)
+    } catch {
+      /* 浏览器禁用持久存储时仍可切换。 */
     }
-    setFile(chosen)
-    setProgress(0)
-    setPaused(false)
   }
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = event.currentTarget
-    const apiKey = new FormData(form).get('api_key')
+  async function unlockWithKey(apiKey: string) {
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       await api('/auth', z.object({ signed_in: z.literal(true) }), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ api_key: apiKey }),
       })
-      setAccess(previous => (previous ? { ...previous, signed_in: true } : previous))
-      form.reset()
+      setAccess(previous =>
+        previous ? { ...previous, signed_in: true, needs_key: false } : previous
+      )
+      setRetention(DEFAULT_RETENTION_HOURS)
+      await fetchTransfers()
     } catch (problem) {
-      report(problem)
+      reportError(problem)
     } finally {
       setBusy(false)
     }
+  }
+
+  async function checkSetup(generatedKey: string) {
+    const state = await api('/auth', access)
+    setAccess(state)
+    if (state.needs_key) return false
+    if (state.auth_mode === 'public') {
+      setRetention(PUBLIC_DEFAULT_RETENTION_HOURS)
+      return true
+    }
+    if (!state.signed_in && generatedKey) {
+      try {
+        await unlockWithKey(generatedKey)
+      } catch {
+        /* 用户可能配置了不同密钥，保留解锁表单即可。 */
+      }
+    }
+    return true
+  }
+
+  function clearStage() {
+    setFile(null)
+    setPending(null)
+    setResult(null)
+    setProgress(null)
+    setPaused(false)
+    setError(null)
+    setStatusMessage('')
+    clearPendingUpload()
   }
 
   async function signOut() {
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       await api('/auth', z.null(), { method: 'DELETE' })
       setAccess(previous => (previous ? { ...previous, signed_in: false } : previous))
+      setTransfers([])
+      setQuota(null)
+      clearStage()
     } catch (problem) {
-      report(problem)
+      reportError(problem)
     } finally {
       setBusy(false)
     }
   }
 
-  async function start() {
-    if (!file || running.current || busy) return
+  async function runUpload(targetFile: File, existingSession: UploadSession | null) {
+    if (running.current || busy) return
     const controller = new AbortController()
     running.current = controller
     setUploading(true)
     setPaused(false)
-    setError('')
-    setNotice('')
+    setError(null)
+    setStatusMessage('')
+
+    let activeSession = existingSession
     try {
-      setResult(
-        await sendFile(file, retention, pending, controller.signal, setProgress, setPending)
+      const completed = await sendFile(
+        targetFile,
+        retention,
+        existingSession,
+        controller.signal,
+        setProgress,
+        created => {
+          activeSession = created
+          setPending(created)
+          savePendingUpload({
+            id: created.id,
+            file_name: targetFile.name,
+            size_bytes: targetFile.size,
+            part_bytes: created.part_bytes,
+            upload_expires_at: created.upload_expires_at,
+            upload_token: created.upload_token,
+          })
+        }
       )
+      const receiptWithToken: Receipt = {
+        ...completed,
+        upload_token: completed.upload_token ?? activeSession?.upload_token,
+      }
+      clearPendingUpload()
+      setPending(null)
+      setResult({ receipt: receiptWithToken, fileName: targetFile.name })
+      setNow(Date.now())
+
+      if (accessState?.signed_in) {
+        void fetchTransfers()
+      } else {
+        const entry: SessionReceipt = {
+          id: receiptWithToken.id,
+          file_name: targetFile.name,
+          size_bytes: receiptWithToken.size_bytes,
+          download_url: receiptWithToken.download_url,
+          expires_at: receiptWithToken.expires_at,
+          upload_token: receiptWithToken.upload_token,
+        }
+        setSessionReceipts(previous => {
+          const next = [entry, ...previous.filter(item => item.id !== entry.id)]
+          saveSessionReceipts(next)
+          return next
+        })
+      }
     } catch (problem) {
-      if (controller.signal.aborted) setPaused(true)
-      else report(problem)
+      if (controller.signal.aborted) {
+        setPaused(true)
+      } else {
+        reportError(problem)
+      }
+      if (accessState?.signed_in) void fetchTransfers()
     } finally {
       running.current = null
       setUploading(false)
     }
   }
 
-  function clear() {
-    setFile(null)
-    setPending(null)
-    setResult(null)
-    setProgress(0)
-    setPaused(false)
-    setNotice('')
-    setError('')
-  }
-
-  async function remove() {
-    const transfer = result ?? pending
-    if (!transfer || busy) return
-    setBusy(true)
-    setError('')
+  async function revokeTransfer(id: string, uploadToken?: string, isCurrent = false) {
+    if (busy || busyRowId) return
+    setBusyRowId(id)
+    setError(null)
     try {
-      await api(`/transfers/${transfer.id}`, z.null(), {
+      await api(`/transfers/${id}`, z.null(), {
         method: 'DELETE',
-        headers: credential(result?.upload_token ?? pending?.upload_token),
+        headers: credential(uploadToken),
       })
-      clear()
-      if (result) setNotice('revoked')
+      if (isCurrent || result?.receipt.id === id || pending?.id === id) {
+        clearStage()
+        if (result?.receipt.id === id || isCurrent) setStatusMessage(t('revokedStatus'))
+      }
+      setSessionReceipts(previous => {
+        const next = previous.filter(item => item.id !== id)
+        saveSessionReceipts(next)
+        return next
+      })
+      if (accessState?.signed_in) await fetchTransfers()
     } catch (problem) {
-      if (problem instanceof ApiError && problem.code === 'not_found') clear()
-      report(problem)
+      if (problem instanceof ApiError && problem.code === 'not_found') {
+        if (isCurrent || result?.receipt.id === id || pending?.id === id) clearStage()
+        setSessionReceipts(previous => {
+          const next = previous.filter(item => item.id !== id)
+          saveSessionReceipts(next)
+          return next
+        })
+        if (accessState?.signed_in) void fetchTransfers()
+      }
+      reportError(problem)
     } finally {
-      setBusy(false)
+      setBusyRowId(null)
     }
   }
 
-  async function copyLink(link: string) {
-    try {
-      await navigator.clipboard.writeText(link)
-      setNotice('copied')
-      setError('')
-    } catch {
-      setError('copy_failed')
-    }
+  function requestResumeRow(item: ListedTransfer) {
+    if (uploading || busy) return
+    resumeTarget.current = item
+    setError(null)
+    fileInput.current?.click()
   }
 
-  const percentage =
-    file && file.size > 0 ? Math.min(100, Math.floor((progress * 100) / file.size)) : 0
+  function handleFileInputChange(picked: File | undefined) {
+    const target = resumeTarget.current
+    resumeTarget.current = null
+    if (!target) {
+      selectFile(picked)
+      return
+    }
+    if (!picked) return
+    if (picked.name !== target.file_name || picked.size !== target.size_bytes) {
+      setError({
+        code: 'resume_mismatch',
+        message: t('resumeMismatch', {
+          name: target.file_name,
+          size: formatBytes(target.size_bytes, locale),
+        }),
+      })
+      return
+    }
+    const existing: UploadSession = {
+      id: target.id,
+      part_bytes: target.part_bytes ?? PART_BYTES,
+      upload_expires_at: target.expires_at,
+    }
+    setFile(picked)
+    setPending(existing)
+    setResult(null)
+    setProgress(null)
+    void runUpload(picked, existing)
+  }
+
+  const errorText = error
+    ? (error.message ?? t(errorKey(error.code), { limit: formatBytes(maxSize, locale) }))
+    : ''
+
+  if (!accessState && !error) {
+    return <Startup locale={locale} />
+  }
+
+  const headerControls = (
+    <div className='flex items-center gap-1'>
+      <button
+        type='button'
+        className='button--icon'
+        aria-label={t('switchLanguage')}
+        title={t('switchLanguage')}
+        onClick={toggleLocale}
+      >
+        <Languages size={16} aria-hidden='true' />
+      </button>
+      <ThemePicker locale={locale} theme={theme} onChange={changeTheme} />
+      {accessState?.signed_in && (
+        <button
+          type='button'
+          className='button--icon'
+          aria-label={t('signOut')}
+          title={t('signOut')}
+          disabled={busy || uploading}
+          onClick={signOut}
+        >
+          <LogOut size={16} aria-hidden='true' />
+        </button>
+      )}
+    </div>
+  )
+
+  if (accessState?.needs_key || locked) {
+    return (
+      <div className='relative grid min-h-svh grid-rows-[1fr_auto] px-5 py-16'>
+        <div className='absolute top-4 right-5 flex items-center gap-1'>{headerControls}</div>
+        <main className='grid place-items-center'>
+          {accessState?.needs_key ? (
+            <WorkerSetup locale={locale} onCheck={checkSetup} />
+          ) : (
+            <UnlockView locale={locale} busy={busy} error={errorText} onUnlock={unlockWithKey} />
+          )}
+        </main>
+        <footer className='flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-8'>
+          <a className='hover:text-fg' href='/llms.txt'>
+            {t('agentGuide')}
+          </a>
+          <a className='hover:text-fg' href='/openapi.json'>
+            {t('openApi')}
+          </a>
+          {build && (
+            <code className='mono text-[12px] text-muted' title={build.time}>
+              {build.commit.slice(0, 8)}
+            </code>
+          )}
+        </footer>
+      </div>
+    )
+  }
 
   return (
-    <div className='mx-auto flex min-h-svh w-full max-w-[76rem] flex-col px-5 sm:px-10'>
-      <header className='flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-6 sm:py-8'>
-        <div className='flex items-center gap-3 text-[1.1rem] font-semibold tracking-tight'>
-          <span className='brand-mark' aria-hidden='true'>
-            ↗
-          </span>
-          PaqWing
+    <div className='mx-auto flex min-h-svh w-full max-w-[700px] flex-col px-5 sm:px-8'>
+      {draggingWindow && (
+        <div className='drop-overlay fade-enter' aria-hidden='true'>
+          <div className='drop-overlay__frame'>
+            <Upload size={22} className='text-accent' />
+            <p className='text-[15px] font-medium text-fg'>{t('dropOverlayTitle')}</p>
+            <p className='mono text-[12px] text-muted'>
+              {t('dropOverlayHint', { limit: formatBytes(maxSize, locale) })}
+            </p>
+          </div>
         </div>
-        <div className='flex flex-wrap items-center gap-2'>
-          <select
-            aria-label={text.language}
-            value={language}
-            onChange={event => preference('language', event.target.value)}
-          >
-            <option value='en'>English</option>
-            <option value='zh-CN'>简体中文</option>
-          </select>
-          <select
-            aria-label={text.theme}
-            value={theme}
-            onChange={event => preference('theme', event.target.value)}
-          >
-            <option value='system'>{text.system}</option>
-            <option value='light'>{text.light}</option>
-            <option value='dark'>{text.dark}</option>
-          </select>
-        </div>
+      )}
+
+      <header className='flex items-center justify-between gap-4 border-b border-line py-4'>
+        <Logo badge={guest ? t('publicMode') : undefined} />
+        {headerControls}
       </header>
 
-      <main className='mx-auto flex w-full max-w-[33rem] flex-1 flex-col justify-center py-8 sm:py-14'>
-        <h1 className='text-[clamp(2rem,6vw,3.5rem)] leading-tight font-semibold tracking-[-0.055em]'>
-          {text.title}
-        </h1>
-        <p className='muted mt-2 mb-7 text-base sm:mb-8'>{text.description}</p>
+      <main className='flex flex-1 flex-col gap-8 py-8 sm:py-10'>
+        <input
+          ref={fileInput}
+          type='file'
+          hidden
+          onChange={event => {
+            handleFileInputChange(event.target.files?.[0])
+            event.target.value = ''
+          }}
+        />
 
-        <section
-          className='transfer-card grid gap-5 p-5 sm:gap-6 sm:p-7'
-          aria-busy={busy || uploading}
-        >
-          {!accessState && !error && (
-            <p role='status' className='muted'>
-              {text.connecting}
-            </p>
-          )}
-          {locked && !accessState.needs_key && (
-            <form className='grid gap-4' onSubmit={signIn}>
-              <div>
-                <h2 className='font-semibold'>{text.unlock}</h2>
-                <p className='muted mt-1 text-sm'>{text.enterKey}</p>
-              </div>
-              <label className='grid gap-2 text-sm'>
-                {text.apiKey}
-                <input
-                  name='api_key'
-                  type='password'
-                  required
-                  minLength={32}
-                  maxLength={256}
-                  autoComplete='current-password'
-                />
-              </label>
-              <button className='button button--primary' disabled={busy}>
-                {text.unlock}
-              </button>
-            </form>
-          )}
-          {accessState?.needs_key && (
-            <p role='alert' className='error-message'>
-              {text.errors.key_required}
-            </p>
-          )}
-          {accessState && !locked && !result && (
-            <>
-              <div
-                className={`drop-zone grid min-w-0 justify-items-center gap-3 p-6 text-center ${dragging ? 'drop-zone--active' : ''}`}
-                onDragOver={event => {
-                  event.preventDefault()
-                  if (!pending && !uploading) setDragging(true)
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={event => {
-                  event.preventDefault()
-                  setDragging(false)
-                  choose(event.dataTransfer.files[0])
-                }}
-              >
-                <span className='drop-zone__mark' aria-hidden='true'>
-                  ↑
-                </span>
-                <p className='max-w-full [overflow-wrap:anywhere] font-semibold'>
-                  {file?.name ?? text.drop}
-                </p>
-                <p className='muted text-sm'>
-                  {file
-                    ? formatSize(file.size, language)
-                    : `${text.limit} ${formatSize(maxSize, language)}`}
-                </p>
-                <input
-                  ref={input}
-                  type='file'
-                  hidden
-                  onChange={event => {
-                    choose(event.target.files?.[0])
-                    event.target.value = ''
-                  }}
-                />
-                <button
-                  className='button button--quiet'
-                  type='button'
-                  disabled={uploading || !!pending || busy}
-                  onClick={() => input.current?.click()}
-                >
-                  {file ? text.change : text.select}
-                </button>
-              </div>
-              <label className='flex flex-wrap items-center justify-between gap-2 text-sm font-medium'>
-                {text.retention}
-                <select
-                  value={retention}
-                  disabled={uploading || !!pending || busy}
-                  onChange={event => setRetention(Number(event.target.value))}
-                >
-                  {retentionOptions.map((hours, index) => (
-                    <option key={hours} value={hours}>
-                      {text.hours[index]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {(uploading || paused || progress > 0) && (
-                <div className='grid gap-2'>
-                  <div className='muted flex justify-between text-sm'>
-                    <span>{paused ? text.paused : uploading ? text.uploading : text.progress}</span>
-                    <span>{percentage}%</span>
-                  </div>
-                  <progress
-                    className='w-full'
-                    aria-label={text.progress}
-                    max={100}
-                    value={percentage}
-                  />
-                </div>
-              )}
-              <div className='flex flex-wrap gap-2'>
-                {uploading ? (
-                  <button
-                    className='button button--quiet flex-1'
-                    type='button'
-                    onClick={() => running.current?.abort()}
-                  >
-                    {text.pause}
-                  </button>
-                ) : (
-                  <button
-                    className='button button--primary flex-1'
-                    type='button'
-                    disabled={!file || busy}
-                    onClick={start}
-                  >
-                    {pending ? text.resume : paused ? text.retry : text.upload}
-                  </button>
-                )}
-                {pending && !uploading && (
-                  <button
-                    className='button button--quiet'
-                    type='button'
-                    onClick={remove}
-                    disabled={busy}
-                  >
-                    {text.cancel}
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-          {result && (
-            <div className='grid gap-4'>
-              <div>
-                <h2 className='text-xl font-semibold'>{text.ready}</h2>
-                <p className='muted mt-1 text-sm'>
-                  {text.expires}{' '}
-                  <time dateTime={result.expires_at}>
-                    {new Intl.DateTimeFormat(language, {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    }).format(new Date(result.expires_at))}
-                  </time>
-                </p>
-              </div>
-              <label className='grid gap-2 text-sm'>
-                {text.link}
-                <input
-                  readOnly
-                  value={result.download_url}
-                  onFocus={event => event.currentTarget.select()}
-                />
-              </label>
-              <div className='flex flex-wrap gap-2'>
-                <button
-                  className='button button--primary flex-1'
-                  type='button'
-                  onClick={() => copyLink(result.download_url)}
-                >
-                  {notice === 'copied' ? text.copied : text.copy}
-                </button>
-                <a className='button button--quiet' href={result.download_url}>
-                  {text.open}
-                </a>
-              </div>
-              <div className='flex flex-wrap justify-between gap-3 text-sm'>
-                <button className='text-action' type='button' disabled={busy} onClick={clear}>
-                  {text.another}
-                </button>
-                <button
-                  className='text-action text-action--danger'
-                  type='button'
-                  disabled={busy || locked}
-                  onClick={remove}
-                >
-                  {text.revoke}
-                </button>
-              </div>
-            </div>
-          )}
-          {notice && (
-            <p className='muted text-sm' role='status'>
-              {text[notice]}
-            </p>
-          )}
-          {error && (
-            <p role='alert' className='error-message text-sm'>
-              {errorText(language, error)}
-            </p>
-          )}
-        </section>
-        {accessState?.signed_in && (
-          <button
-            type='button'
-            className='text-action muted mt-4 self-end text-sm'
-            disabled={busy || uploading}
-            onClick={signOut}
-          >
-            {text.signOut}
-          </button>
+        {!accessState && error && (
+          <p role='alert' className='text-[14px] text-alert'>
+            {errorText}
+          </p>
+        )}
+
+        {accessState && !result && (
+          <UploadStage
+            locale={locale}
+            file={file}
+            maxSize={maxSize}
+            retention={retention}
+            retentionOptions={retentionOptions}
+            pending={pending}
+            progress={progress}
+            uploading={uploading}
+            paused={paused}
+            busy={busy}
+            canceling={busyRowId === pending?.id}
+            dragging={draggingStage}
+            onDraggingChange={setDraggingStage}
+            onChooseClick={() => {
+              resumeTarget.current = null
+              fileInput.current?.click()
+            }}
+            onDropFile={selectFile}
+            onClear={clearStage}
+            onRetentionChange={setRetention}
+            onUpload={() => {
+              if (file) void runUpload(file, pending)
+            }}
+            onPause={() => running.current?.abort()}
+            onCancel={() => {
+              if (pending) void revokeTransfer(pending.id, pending.upload_token, true)
+            }}
+          />
+        )}
+
+        {accessState && result && (
+          <ReceiptPanel
+            locale={locale}
+            now={now}
+            receipt={result.receipt}
+            fileName={result.fileName}
+            busy={busy}
+            revoking={busyRowId === result.receipt.id}
+            onAnother={clearStage}
+            onRevoke={() =>
+              void revokeTransfer(result.receipt.id, result.receipt.upload_token, true)
+            }
+            onCopyError={() => setError({ code: 'copy_failed' })}
+          />
+        )}
+
+        {statusMessage && (
+          <p className='fade-enter text-[13px] text-muted' role='status'>
+            {statusMessage}
+          </p>
+        )}
+
+        {error && accessState && (
+          <p className='fade-enter text-[13px] text-alert' role='alert'>
+            {errorText}
+          </p>
+        )}
+
+        {accessState && (
+          <TransferListPanel
+            locale={locale}
+            now={now}
+            admin={accessState.signed_in}
+            transfers={transfers}
+            sessionReceipts={sessionReceipts}
+            quota={quota}
+            loading={listLoading}
+            busyId={busyRowId}
+            onRefresh={accessState.signed_in ? () => void fetchTransfers() : undefined}
+            onRevoke={(id, token) => void revokeTransfer(id, token)}
+            onResume={accessState.signed_in ? requestResumeRow : undefined}
+            onCopyError={() => setError({ code: 'copy_failed' })}
+          />
         )}
       </main>
 
-      <footer className='muted flex flex-wrap justify-center gap-x-5 gap-y-2 py-7 text-sm'>
-        <a href='/llms.txt'>{text.agent}</a>
-        <a href='/openapi.json'>{text.spec}</a>
+      <footer className='flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line py-5'>
+        <div className='flex flex-wrap items-center gap-x-4 gap-y-1'>
+          <a className='hover:text-fg' href='/llms.txt'>
+            {t('agentGuide')}
+          </a>
+          <a className='hover:text-fg' href='/openapi.json'>
+            {t('openApi')}
+          </a>
+        </div>
+        {build && (
+          <code className='mono text-[12px] text-muted' title={build.time}>
+            PaqWing {build.commit.slice(0, 8)}
+          </code>
+        )}
       </footer>
     </div>
   )
