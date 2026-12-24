@@ -5,15 +5,8 @@
     {
       "idx": 0,
       "version": "6",
-      "when": 1798106625761,
-      "tag": "0000_transfers",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "6",
-      "when": 1798106876225,
-      "tag": "0001_multipart",
+      "when": 1798119482359,
+      "tag": "0000_schema",
       "breakpoints": true
     }
   ]

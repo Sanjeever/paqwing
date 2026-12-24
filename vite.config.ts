@@ -4,23 +4,20 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-const databaseId = process.env.PAQWING_D1_ID
-const authMode = process.env.PAQWING_AUTH_MODE || 'key'
+const commit = process.env.WORKERS_CI_COMMIT_SHA
 
 export default defineConfig({
+  define: {
+    'import.meta.env.PAQWING_BUILD': JSON.stringify(
+      commit ? { commit, time: new Date().toISOString() } : null
+    ),
+  },
   plugins: [
     cloudflare({
-      config: databaseId
-        ? current => {
-            const database = current.d1_databases.find(binding => binding.binding === 'DB')
-            if (!database) throw new Error('PaqWing requires its DB binding.')
-            database.database_id = databaseId
-            current.vars.PAQWING_AUTH_MODE = authMode
-            if (authMode === 'key') current.secrets = { required: ['PAQWING_API_KEY'] }
-          }
-        : undefined,
       viteEnvironment: { name: 'ssr' },
-      persistState: { path: '.wrangler/paqwing' },
+      persistState: {
+        path: process.env.PAQWING_STATE_DIR || '.wrangler/paqwing',
+      },
     }),
     tanstackStart(),
     react(),

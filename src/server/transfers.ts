@@ -61,8 +61,8 @@ export async function reserve(env: Env, admin: boolean, name: string, size: numb
   const now = Date.now()
   const day = today()
   const insert = env.DB.prepare(`
-    INSERT INTO transfers (id, file_name, size_bytes, state, share_token, upload_digest, retention_hours, expires_at)
-    SELECT ?, ?, ?, 'writing', ?, ?, ?, ?
+    INSERT INTO transfers (id, file_name, size_bytes, state, share_token, upload_digest, retention_hours, created_at, expires_at)
+    SELECT ?, ?, ?, 'writing', ?, ?, ?, ?, ?
     WHERE (SELECT coalesce(sum(size_bytes), 0) FROM transfers) + ? <= ?
       AND (SELECT count(*) FROM transfers) < 1024
       AND (? OR (SELECT coalesce(sum(size_bytes), 0) FROM public_admissions WHERE day = ?) + ? <= ?
@@ -74,6 +74,7 @@ export async function reserve(env: Env, admin: boolean, name: string, size: numb
     shareToken,
     uploadDigest,
     hours,
+    now,
     now + UPLOAD_TTL,
     size,
     STORAGE_BYTES,

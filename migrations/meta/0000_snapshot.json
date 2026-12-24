@@ -1,9 +1,56 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "95bd10bc-801d-4afb-addb-a4d84799cba2",
+  "id": "63260ecc-36a9-4564-ab2d-5f7d9a7f2a46",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
+    "parts": {
+      "name": "parts",
+      "columns": {
+        "transfer_id": {
+          "name": "transfer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "part_number": {
+          "name": "part_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "etag": {
+          "name": "etag",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "lease_until": {
+          "name": "lease_until",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "parts_transfer_number": {
+          "name": "parts_transfer_number",
+          "columns": [
+            "transfer_id",
+            "part_number"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "public_admissions": {
       "name": "public_admissions",
       "columns": {
@@ -95,6 +142,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "expires_at": {
           "name": "expires_at",
           "type": "integer",
@@ -105,6 +159,20 @@
         "etag": {
           "name": "etag",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "multipart_id": {
+          "name": "multipart_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "completion_lease": {
+          "name": "completion_lease",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -122,6 +190,13 @@
           "name": "transfers_expiration",
           "columns": [
             "expires_at"
+          ],
+          "isUnique": false
+        },
+        "transfers_created": {
+          "name": "transfers_created",
+          "columns": [
+            "created_at"
           ],
           "isUnique": false
         }

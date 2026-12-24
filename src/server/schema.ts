@@ -17,6 +17,8 @@ export const transfers = sqliteTable(
     upload_digest: text(),
     /** 文件提交后继续保留的小时数。 */
     retention_hours: integer().notNull(),
+    /** 传输创建时间，单位毫秒。 */
+    created_at: integer().notNull(),
     /** 上传时为上传截止，提交后为下载截止，单位毫秒。 */
     expires_at: integer().notNull(),
     /** 已提交 R2 文件的实体标记。 */
@@ -26,7 +28,10 @@ export const transfers = sqliteTable(
     /** 当前完成尝试的截止时间，单位毫秒。 */
     completion_lease: integer(),
   },
-  table => [index('transfers_expiration').on(table.expires_at)]
+  table => [
+    index('transfers_expiration').on(table.expires_at),
+    index('transfers_created').on(table.created_at),
+  ]
 )
 
 export const publicAdmissions = sqliteTable(

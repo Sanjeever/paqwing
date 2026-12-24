@@ -1,22 +1,26 @@
 {
   "name": "paqwing",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
+    "init:local": "node scripts/init-local.mjs",
+    "setup:local": "node scripts/init-local.mjs --if-missing && pnpm db:migrate",
+    "start:local": "pnpm setup:local && pnpm dev",
+    "reset:local": "node scripts/init-local.mjs --reset && pnpm start:local",
     "dev": "vite dev",
-    "setup:local": "node scripts/setup-local.mjs && pnpm db:migrate",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "test:e2e": "pnpm build && playwright test",
     "lint": "oxlint",
     "format": "oxfmt --write",
     "format:check": "oxfmt --check",
-    "verify": "pnpm build && pnpm typecheck && pnpm lint && pnpm format:check",
+    "verify": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "wrangler d1 migrations apply DB --config wrangler.json --local --persist-to .wrangler/paqwing",
-    "deploy:init": "node scripts/deploy.mjs --initial",
-    "deploy": "node scripts/deploy.mjs"
+    "db:migrate": "wrangler d1 migrations apply DB --local --persist-to .wrangler/paqwing",
+    "deploy": "pnpm build && wrangler d1 migrations apply DB --remote && wrangler deploy"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
@@ -42,6 +46,7 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
+    "vitest": "^5.1.2",
     "wrangler": "^4.173.1"
   },
   "packageManager": "pnpm@12.29.0"
