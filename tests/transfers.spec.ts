@@ -277,3 +277,73 @@ test('browser retries only missing parts after a connection failure', async ({
   await page.getByRole('button', { name: 'Revoke', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Link revoked.' })).toBeVisible()
 })
+
+test('admin can paste a file and resume an incomplete upload from the active list', async ({
+  page,
+  request,
+}, info) => {
+  test.setTimeout(60_000)
+  const size = 32 * 1024 * 1024
+  const fixture = info.outputPath('reload-resume.bin')
+  await mkdir(dirname(fixture), { recursive: true })
+  const handle = await open(fixture, 'w')
+  try {
+    await handle.truncate(size + 3)
+  } finally {
+    await handle.close()
+  }
+
+  const headers = auth(apiKey)
+  const created = await request.post(uploads, {
+    data: { file_name: 'reload-resume.bin', size_bytes: size + 3, retention_hours: 1 },
+    headers,
+  })
+  expect(created.status()).toBe(201)
+  const session = await created.json()
+  await expect(
+    await request.put(`${uploads}/${session.id}/parts/1`, {
+      data: Buffer.alloc(size),
+      headers: { ...headers, ...binary },
+    })
+  ).toBeOK()
+
+  await page.goto('/')
+  await page.getByLabel('API key').fill(apiKey)
+  await page.getByRole('button', { name: 'Unlock' }).click()
+  await expect(page.getByText('reload-resume.bin')).toBeVisible()
+  await expect(page.getByText('Uploading · 1/2 parts')).toBeVisible()
+
+  // 验证剪贴板粘贴可直接将文件放入待传态。
+  await page.evaluate(() => {
+    const dt = new DataTransfer()
+    dt.items.add(new File(['pasted bytes'], 'clip.txt', { type: 'text/plain' }))
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt }))
+  })
+  await expect(page.getByText('clip.txt')).toBeVisible()
+  await page.getByRole('button', { name: 'Remove file' }).click()
+
+  // 从活跃列表续传时先校验文件名与大小不匹配，再以正确文件完成续传。
+  let part1Calls = 0
+  page.on('request', outgoing => {
+    if (outgoing.method() === 'PUT' && outgoing.url().endsWith('/parts/1')) part1Calls++
+  })
+  const mismatchChooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Resume · reload-resume.bin' }).click()
+  await (
+    await mismatchChooser
+  ).setFiles({
+    name: 'wrong.bin',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('nope'),
+  })
+  await expect(page.getByRole('alert')).toContainText('reload-resume.bin')
+
+  const matchChooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Resume · reload-resume.bin' }).click()
+  await (await matchChooser).setFiles(fixture)
+  const linkField = page.getByLabel('Download link', { exact: true })
+  await expect(linkField).toHaveValue(/\/d\//, { timeout: 20_000 })
+  expect(part1Calls).toBe(0)
+  await page.getByRole('button', { name: 'Revoke', exact: true }).click()
+  await expect(page.getByText('No active transfers.')).toBeVisible()
+})
