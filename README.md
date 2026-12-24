@@ -10,7 +10,9 @@ pnpm setup:local
 pnpm dev
 ```
 
-Run `pnpm verify` to build and check the project.
+Run `pnpm verify` to build and check the project. Install Chromium with
+`pnpm exec playwright install chromium` and run `pnpm test:e2e` for browser and
+API tests against isolated local D1 and R2 bindings.
 
 Local setup creates a random `PAQWING_API_KEY` in `.dev.vars` if the file is
 absent and applies local D1 migrations. For a file up to 64 MiB, send its raw bytes to

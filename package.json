@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test:e2e": "pnpm build && playwright test",
     "lint": "oxlint",
     "format": "oxfmt --write",
     "format:check": "oxfmt --check",
@@ -29,6 +30,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.2",
     "@cloudflare/workers-types": "^5.20261210.1",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",

@@ -10,7 +10,8 @@ pnpm setup:local
 pnpm dev
 ```
 
-运行 `pnpm verify` 构建并检查项目。
+运行 `pnpm verify` 构建并检查项目。通过 `pnpm exec playwright install chromium` 安装
+Chromium，再运行 `pnpm test:e2e`，在隔离的本地 D1 和 R2 上验证浏览器与 API 流程。
 
 本地初始化会在 `.dev.vars` 不存在时生成随机 `PAQWING_API_KEY`，并应用本地 D1 迁移。
 64 MiB 以内的文件可以直接发送到 `POST /api/v1/transfers?file_name=archive.zip`，

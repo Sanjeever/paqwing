@@ -341,12 +341,12 @@ export function TransferPage() {
               {(uploading || paused || progress > 0) && (
                 <div className='grid gap-2'>
                   <div className='muted flex justify-between text-sm'>
-                    <span>{paused ? text.paused : text.uploading}</span>
+                    <span>{paused ? text.paused : uploading ? text.uploading : text.progress}</span>
                     <span>{percentage}%</span>
                   </div>
                   <progress
                     className='w-full'
-                    aria-label={text.uploading}
+                    aria-label={text.progress}
                     max={100}
                     value={percentage}
                   />
